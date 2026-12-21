@@ -10,8 +10,10 @@ Contributions are welcome. Please read the full guidelines in [CONTRIBUTING.md](
 4. Run the full check suite:
     ```bash
     ruff check src tests && ruff format --check src tests
-    mypy src --ignore-missing-imports
+    mypy src
     pytest tests/ -v --cov=src --cov-report=term-missing
+    bandit -r src/
+    pip-audit .
     ```
 5. Open a pull request — CI must stay green.
 

@@ -43,7 +43,7 @@ If you discover that unravel-sbom produces incorrect or misleading SBOM output f
 
 - unravel-sbom parses files from arbitrary project directories — only scan directories you trust
 - XML parsing (`package.xml`) uses `defusedxml` to prevent entity expansion and XXE attacks
-- Dependency-Track URLs are validated to `http://` or `https://` schemes before any network request is made
+- Dependency-Track and CRA URLs are validated to `http://` or `https://` schemes before any network request is made; use HTTPS so API keys are not sent in cleartext
 
 ### Dependency-Track Integration
 
@@ -53,24 +53,24 @@ If you discover that unravel-sbom produces incorrect or misleading SBOM output f
 
 ### CI/CD Pipelines
 
-- Store `DTRACK_API_KEY` as an encrypted secret in your CI system, never in plaintext
+- Store `DTRACK_API_KEY` and `CRA_API_KEY` as encrypted secrets in your CI system, never in plaintext
 - Review generated SBOM files before committing them — they may contain internal package names or paths
 
 ### Dependencies
 
 - Keep unravel-sbom and its dependencies up to date
-- The project runs Bandit (static analysis) and Safety (dependency CVE scan) in CI on every push and weekly via a scheduled workflow
-- Use `pip-audit` or `safety check` locally to scan for known vulnerabilities in installed packages
+- The project runs Bandit (static analysis) and pip-audit (dependency CVE scan) in CI on every push and weekly via a scheduled workflow; both scans run and the job fails on findings or scanner errors
+- Use `pip-audit .` locally to scan for known vulnerabilities in project dependencies
 
 ## Known Security Limitations
 
-1. **No network isolation:** When using `--dtrack-url`, unravel-sbom makes outbound HTTP requests to the configured URL. Ensure the URL is trusted.
+1. **No network isolation:** When using `--dtrack-url` or `--cra-url`, unravel-sbom makes outbound HTTP requests to the configured URL. Ensure the URL is trusted and use HTTPS to protect API keys.
 2. **File-system access:** The scanner reads every file it matches in the target directory. Do not run it on untrusted or adversarially constructed directories without sandboxing.
 3. **SBOM accuracy:** Generated SBOMs reflect what is declared in manifest files, not what is actually installed. A compromised or tampered manifest will produce an inaccurate SBOM.
 
 ## Security Roadmap
 
-- [ ] `pip-audit` integration as an optional deep-scan mode
+- [x] `pip-audit` integration in CI and local development checks
 - [ ] SBOM signing support (Sigstore / cosign)
 - [ ] Structured security advisory format (CSAF / VEX)
 - [ ] Sandboxed scanning mode for untrusted directories

@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+  issues: write
 
 jobs:
   security-scan:
@@ -19,12 +19,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install dependencies
@@ -33,12 +33,15 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Run Bandit (static security analysis)
+        id: bandit
+        continue-on-error: true
         run: bandit -r src/ -f json -o bandit-report.json
 
       - name: Run pip-audit (dependency vulnerability check)
-        run: |
-          pip install pip-audit
-          pip-audit . --format json --output audit-report.json
+        id: audit
+        if: always()
+        continue-on-error: true
+        run: pip-audit . --format json --output audit-report.json
 
       - name: Upload Bandit report
         uses: actions/upload-artifact@v7
@@ -57,7 +60,7 @@ jobs:
           retention-days: 30
 
       - name: Comment PR with security results
-        if: github.event_name == 'pull_request'
+        if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@v9
         with:
           script: |
@@ -89,3 +92,10 @@ jobs:
               body: comment
             });
         continue-on-error: true
+
+      - name: Fail on security findings or scanner errors
+        if: always()
+        run: |
+          if [ "${{ steps.bandit.outcome }}" != "success" ] || [ "${{ steps.audit.outcome }}" != "success" ]; then
+            exit 1
+          fi

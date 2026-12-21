@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python **3.10** or later
+- Python **3.11** or later
 - No Docker, no extra runtimes
 
 ## From PyPI
@@ -37,8 +37,8 @@ unravel-sbom --version
 
 | Package | Purpose |
 | --- | --- |
-| `click >= 8.1` | CLI framework |
-| `packageurl-python >= 0.16` | PURL generation |
-| `defusedxml >= 0.7` | Safe XML parsing (XXE prevention) |
-| `toml >= 0.10` | TOML parsing |
-| `tomli >= 2.0` | TOML parsing (Python < 3.11 only) |
+| `click == 8.5.1` | CLI framework |
+| `packageurl-python == 0.17.6` | PURL generation |
+| `defusedxml == 0.7.1` | Safe XML parsing (XXE prevention) |
+
+TOML parsing uses Python's standard-library `tomllib`; no separate TOML package is required.

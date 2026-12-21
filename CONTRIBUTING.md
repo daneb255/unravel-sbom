@@ -33,7 +33,7 @@ Thank you for your interest in contributing! This document covers how to set up 
 
 ## Development Setup
 
-**Requirements:** Python 3.10 or later, Git.
+**Requirements:** Python 3.11 or later, Git.
 
 ```bash
 # Create and activate a virtual environment
@@ -59,13 +59,13 @@ ruff format src tests
 ruff format --check src tests
 
 # Type checking
-mypy src --ignore-missing-imports
+mypy src
 
 # Security static analysis
 bandit -r src/
 
 # Dependency vulnerability scan
-safety check
+pip-audit .
 ```
 
 Run the full local CI check in one go:
@@ -73,7 +73,7 @@ Run the full local CI check in one go:
 ```bash
 ruff check src tests && \
 ruff format --check src tests && \
-mypy src --ignore-missing-imports && \
+mypy src && \
 pytest tests/ -v --cov=src --cov-report=term-missing && \
 coverage report --fail-under=80
 ```

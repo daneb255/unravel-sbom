@@ -92,7 +92,10 @@ def walk(
             elif entry.is_file():
                 for scanner in scanners:
                     if scanner.matches(entry):
-                        if sibling_names.intersection(scanner.SUPERSEDED_BY):
+                        if (
+                            entry.name.lower() not in scanner.SUPERSEDED_BY
+                            and sibling_names.intersection(scanner.SUPERSEDED_BY)
+                        ):
                             logger.debug("Skipping %s: lockfile present", entry)
                             break
                         logger.debug("Matched %s → %s", entry, type(scanner).__name__)

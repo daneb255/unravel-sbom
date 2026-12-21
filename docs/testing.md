@@ -7,10 +7,6 @@ pip install -e ".[dev]"
 pytest tests/ -v
 ```
 
-```
-119 passed in 0.21s
-```
-
 ### With coverage
 
 ```bash
@@ -23,33 +19,18 @@ coverage report --fail-under=80
 ```bash
 ruff check src tests
 ruff format --check src tests
-mypy src --ignore-missing-imports
+mypy src
 pytest tests/ -v --cov=src --cov-report=term-missing
 coverage report --fail-under=80
+bandit -r src/
+pip-audit .
 ```
 
 ---
 
 ## Test coverage
 
-| Area | Tests |
-| --- | --- |
-| npm scanner (package.json, package-lock.json v1–v3) | 6 |
-| PyPI scanner (requirements.txt, pyproject.toml, poetry.lock) | 9 |
-| Go modules scanner (go.mod, go.sum) | 5 |
-| Cargo scanner (Cargo.toml, Cargo.lock) | 5 |
-| Maven scanner (pom.xml, property expansion) | 3 |
-| Gradle scanner (build.gradle, build.gradle.kts, gradle.lockfile) | 2 |
-| RubyGems scanner (Gemfile, Gemfile.lock) | 2 |
-| NuGet scanner (.csproj, packages.config, packages.lock.json) | 3 |
-| Conan scanner (conanfile.txt, conanfile.py AST) | 6 |
-| CMake scanner (find_package, FetchContent, ExternalProject, CPM) | 26 |
-| ROS/ROS2 scanner (package.xml, ament variable expansion) | 20 |
-| Makefile scanner (LDFLAGS, LDLIBS, pkg-config, git clone) | 6 |
-| Walker (recursion, skip-dirs, error isolation) | 3 |
-| SPDX 3.0.1 reporter (fields, PURLs, deduplication, relationships) | 11 |
-| CycloneDX 1.6 reporter (fields, license forms, deduplication) | 11 |
-| Dependency-Track client (upload, poll, lookup, errors, CLI) | 26 |
+The suite covers every scanner, the walker, both reporters, Dependency-Track and CRA clients, and the `check` command. Regression tests include malformed manifests and SARIF, incomplete source scans, lockfile priority, scanner failures, invalid platform responses, and part collisions. The authoritative count and coverage percentage are the live pytest/coverage output, not a hard-coded number in this document.
 
 ---
 
@@ -57,9 +38,10 @@ coverage report --fail-under=80
 
 | File | Triggers | Purpose |
 | --- | --- | --- |
-| `ci.yml` | push / PR → `main` | Lint, type-check, test across Python 3.10–3.12, enforce 80% coverage |
-| `security.yml` | push / PR / weekly cron | Bandit static analysis + Safety dependency scan |
-| `publish.yml` | GitHub Release published | Full 5-stage publish pipeline |
+| `ci.yml` | push / PR → `main` | Lint, type-check, test across Python 3.11–3.15, enforce 80% coverage |
+| `security.yml` | push / PR / weekly cron | Bandit static analysis + pip-audit dependency scan; both run and the job fails on findings |
+| `publish.yml` | GitHub Release published | Full 5-stage publish pipeline with the same quality gates as CI |
+| `docs.yml` | push → `main` / manual | Strict MkDocs build and GitHub Pages deployment |
 
 ### Publish pipeline
 
@@ -67,7 +49,7 @@ coverage report --fail-under=80
 Release published
       │
       ▼
- 1. test          pytest on 3.10, 3.11, 3.12  (all must pass)
+ 1. test          lint, format, mypy and pytest on 3.11–3.15  (all must pass)
       │
       ▼
  2. build         python -m build → sdist + wheel, twine check

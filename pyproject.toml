@@ -4,17 +4,24 @@ build-backend = "hatchling.build"
 
 [project]
 name = "unravel-sbom"
-version = "0.3.0"
+version = "0.4.0"
 description = "Scan local development projects and generate SPDX 3.0.1 or CycloneDX 1.6 SBOMs"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "click==8.4.2",
+    "click==8.5.1",
     "defusedxml==0.7.1",
-    "tomli==2.4.1; python_version < '3.11'",
     "packageurl-python==0.17.6",
 ]
+
+[project.urls]
+Homepage = "https://github.com/daneb255/unravel-sbom"
+Documentation = "https://daneb255.github.io/unravel-sbom/"
+Repository = "https://github.com/daneb255/unravel-sbom"
+Issues = "https://github.com/daneb255/unravel-sbom/issues"
+Changelog = "https://github.com/daneb255/unravel-sbom/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 docs = [
@@ -27,6 +34,7 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "bandit>=1.7",
+    "pip-audit>=2.10",
 ]
 
 [project.scripts]
@@ -40,7 +48,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 exclude = [
     ".git",
     "__pycache__",
@@ -68,9 +76,7 @@ ignore = [
     "RUF012",
 ]
 
-[tool.ruff.lint.per-file-ignores]
-"tests/*" = [
-    "S101",
-    "ARG",
-    "PT011",
-]
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+no_error_summary = true

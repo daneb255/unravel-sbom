@@ -34,6 +34,27 @@ def _multipart(field: str, filename: str, content: bytes) -> tuple[bytes, str]:
     return head + content + tail, f"multipart/form-data; boundary={boundary}"
 
 
+def _decode_answer(raw: bytes) -> dict[str, Any]:
+    try:
+        answer = json.loads(raw)
+    except ValueError as exc:
+        raise CraError(0, "invalid response: not valid JSON") from exc
+    if not isinstance(answer, dict):
+        raise CraError(0, "invalid response: expected a JSON object")
+    if not isinstance(answer.get("ergebnis"), str) or not isinstance(
+        answer.get("zusammenfassung"), str
+    ):
+        raise CraError(0, "invalid response: ergebnis and zusammenfassung are required")
+    changes = answer.get("status_aenderungen", [])
+    required = {"control_id", "von", "nach"}
+    if not isinstance(changes, list) or any(
+        not isinstance(change, dict) or not required <= change.keys()
+        for change in changes
+    ):
+        raise CraError(0, "invalid response: malformed status_aenderungen")
+    return answer
+
+
 def ingest(
     base_url: str,
     api_key: str,
@@ -43,15 +64,29 @@ def ingest(
     *,
     commit: str = "",
     pipeline_url: str = "",
+    part: str = "",
     timeout: int = 120,
 ) -> dict[str, Any]:
-    """Upload one result file (sbom, secrets, sast or vulnscan) and return the platform's answer."""
+    """Upload one result file (sbom, secrets, sast or vulnscan) and return the platform's answer.
+
+    part: which part of the product the file is about (backend, frontend, an image ...). Results of
+    different parts of the same release do not replace each other; the same part replaces itself."""
     if not base_url.startswith(("http://", "https://")):
         raise CraError(0, f"URL must start with http:// or https://: {base_url!r}")
-    query = urllib.parse.urlencode(
-        {"quelle": source, "version": version, "commit": commit, "url": pipeline_url}
-    )
-    body, content_type = _multipart("datei", file.name, file.read_bytes())
+    params = {
+        "quelle": source,
+        "version": version,
+        "commit": commit,
+        "url": pipeline_url,
+    }
+    if part:
+        params["teil"] = part
+    query = urllib.parse.urlencode(params)
+    try:
+        content = file.read_bytes()
+    except OSError as exc:
+        raise CraError(0, f"cannot read {file}: {exc}") from exc
+    body, content_type = _multipart("datei", file.name, content)
     req = urllib.request.Request(  # nosec B310 - scheme checked above
         f"{base_url.rstrip('/')}{_INGEST}?{query}",
         data=body,
@@ -64,13 +99,15 @@ def ingest(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
-            return json.loads(resp.read())  # type: ignore[no-any-return]
+            return _decode_answer(resp.read())
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode(errors="replace")
         try:
-            detail = json.loads(raw).get("detail", raw)
+            payload = json.loads(raw)
         except ValueError:
             detail = raw
+        else:
+            detail = payload.get("detail", raw) if isinstance(payload, dict) else raw
         raise CraError(exc.code, str(detail)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise CraError(0, f"cannot reach {base_url}: {exc}") from exc

@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+### Added
+
+- `unravel-sbom check --part NAME`: reports to the platform as one part of the product, so several jobs or repositories for one release no longer overwrite each other.
+- `unravel-sbom check --image REF`: trivy scans a built container image (vulnerabilities and a CycloneDX SBOM of its packages). Each image is its own part.
+- `unravel-sbom check`: trivy also checks Dockerfiles and compose files for misconfigurations (reported as `sast`).
+
+### Changed
+
+- Python 3.10 (EOL) is no longer supported; the package requires Python 3.11+ and CI/release tests cover 3.11–3.15.
+- Updated `click` to 8.5.1, removed the no-longer-needed `tomli` dependency, and modernized package license metadata.
+- Updated GitHub Actions, strengthened release gates, made security scans run to completion, and synchronized the documentation with the actual CLI and project configuration.
+
+### Fixed
+
+- `check` no longer uploads an incomplete source SBOM after parser errors; malformed SARIF and CRA responses are handled as errors instead of crashing.
+- Ambiguous source/image part collisions are rejected, and long image references no longer collapse to the same truncated part name.
+- Requirements option lines such as `-e .` no longer become phantom packages; Gradle and NuGet lockfiles take priority over conflicting manifest versions.
+- Removed the production `assert` that made the scheduled Bandit security workflow fail and skipped pip-audit.
+- Unknown package versions are no longer fabricated from file timestamps or emitted as `@unknown`; SPDX uses `NOASSERTION`, while CycloneDX omits the optional version and PURL version.
+
 ## [0.3.0] - 2026-10-14
 
 ### Added
@@ -23,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **SPDX 3.0.1 (JSON-LD)** output conformant with BSI Technical Guideline TR-03183-2 (Cyber Resilience Act SBOM requirements for logical components).
+- **SPDX 3.0.1 (JSON-LD)** output with BSI Technical Guideline TR-03183-2 logical-component mapping (Cyber Resilience Act SBOM requirements).
 - **6 New Package Manager Ecosystems**:
   - **Go modules** (`go.mod`, `go.sum`) with `pkg:golang` PURLs.
   - **Cargo / Rust** (`Cargo.toml`, `Cargo.lock`) with `pkg:cargo` PURLs and `depends_on` graph extraction.

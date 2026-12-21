@@ -1,5 +1,5 @@
 site_name: unravel-sbom
-site_description: Multi-ecosystem SBOM generator — SPDX 2.3 and CycloneDX 1.6 JSON, with native Dependency-Track upload.
+site_description: Multi-ecosystem SBOM generator — SPDX 3.0.1 and CycloneDX 1.6 JSON, with Dependency-Track and CRA evidence uploads.
 site_url: https://daneb255.github.io/unravel-sbom/
 repo_name: daneb255/unravel-sbom
 repo_url: https://github.com/daneb255/unravel-sbom
@@ -7,16 +7,18 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  logo: assets/unravel-sbom-mark.svg
+  favicon: assets/unravel-sbom-mark.svg
   palette:
     - scheme: default
-      primary: indigo
-      accent: indigo
+      primary: teal
+      accent: amber
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: teal
+      accent: amber
       toggle:
         icon: material/brightness-4
         name: Switch to light mode

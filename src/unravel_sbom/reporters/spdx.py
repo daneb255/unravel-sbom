@@ -1,6 +1,7 @@
 """Generate a valid SPDX 3.0.1 document in JSON-LD format.
 
-Conformant with BSI TR-03183-2.
+Targets the BSI TR-03183-2 logical-component profile. Full conformance depends on
+creator metadata and independent validation.
 
 Specification: https://spdx.github.io/spdx-spec/v3.0.1/
 BSI Guideline: BSI TR-03183-2 (Cyber Resilience Act SBOM Requirements)
@@ -8,7 +9,7 @@ BSI Guideline: BSI TR-03183-2 (Cyber Resilience Act SBOM Requirements)
 Scope Decision:
 unravel-sbom inspects source code manifests and lockfiles without analyzing
 deployed binary artifact bytes. Therefore, all components are modeled as
-BSI "logical components" (§3.2.2). Mandatory fields for logical components:
+BSI "logical components" (§3.2.2). Fields considered for that profile:
 - creator (originatedBy / suppliedBy)
 - name
 - version (software_packageVersion)
@@ -22,9 +23,8 @@ properties) apply only to "fully described components" and are deliberately
 excluded here as they cannot be produced from manifest parsing alone.
 
 Known Limitations:
-- Component creator falls back to the document-level creator identity for each
-  package, as source manifests do not provide verifiable per-package author identities
-  without live registry queries.
+- Per-package creator is not asserted: source manifests do not provide verifiable
+  identities. Only the document-level creator is emitted.
 - A single license value is reused for both concluded (distribution) and declared
   (original) licenses until scanners provide upstream vs. as-distributed distinction.
 - Effective licence and security.txt URL are omitted (optional, no data source).
@@ -36,11 +36,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from unravel_sbom.models import Package, ScanResult, unique_ref_by_name
+from unravel_sbom.models import (
+    UNKNOWN_VERSION_MARKERS,
+    Package,
+    ScanResult,
+    unique_ref_by_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +97,7 @@ def generate(
     packages = _deduplicate(result.packages)
     ns = _document_namespace(name, scan_root)
 
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     creation_info_id = f"{ns}#creationinfo"
     creator_agent_id = f"{ns}#creator-agent"
@@ -151,16 +156,9 @@ def generate(
         pkg_id = f"{ns}#{pkg.spdx_id}"
         root_elements.append(pkg_id)
 
-        # Version resolution with BSI-mandated fallback
-        if pkg.version and pkg.version != "unknown":
-            version_str = pkg.version
-        elif pkg.source_file and pkg.source_file.exists():
-            mtime = datetime.fromtimestamp(
-                pkg.source_file.stat().st_mtime, tz=timezone.utc
-            )
-            version_str = mtime.strftime("%Y-%m-%dT%H:%M:%SZ")
-        else:
-            version_str = "NOASSERTION"
+        version_str = (
+            pkg.version if pkg.version not in UNKNOWN_VERSION_MARKERS else "NOASSERTION"
+        )
 
         pkg_node: dict[str, Any] = {
             "type": "software_Package",

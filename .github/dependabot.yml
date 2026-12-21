@@ -17,3 +17,12 @@ updates:
     labels:
       - "dependencies"
       - "python"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "dependencies"
+      - "docker"

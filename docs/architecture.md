@@ -4,14 +4,15 @@
 
 ```
 src/unravel_sbom/
-├── cli.py                ← click command group (scan / upload / dtrack)
+├── cli.py                ← click command group (scan / check / upload / dtrack)
+├── check.py              ← external evidence tools, SARIF validation and upload collection
 ├── models.py             ← Package, ScanResult, Ecosystem; PURL generation
 ├── walker.py             ← depth-first recursive scanner (unblob-style isolation)
 ├── scanners/
 │   ├── base.py           ← BaseScanner ABC + safe_scan() error boundary
 │   ├── npm.py            ← PackageJsonScanner, PackageLockScanner
 │   ├── pypi.py           ← RequirementsTxtScanner, PyprojectTomlScanner, PoetryLockScanner
-│   ├── golang.py         ← GoModScanner, GoSumScanner
+│   ├── golang.py         ← GoModScanner (registered), GoSumScanner (not registered)
 │   ├── cargo.py          ← CargoTomlScanner, CargoLockScanner
 │   ├── maven.py          ← PomXmlScanner
 │   ├── gradle.py         ← GradleScanner
@@ -25,8 +26,11 @@ src/unravel_sbom/
 │   ├── spdx.py           ← SPDX 3.0.1 JSON-LD document builder + deduplication
 │   └── cyclonedx.py      ← CycloneDX 1.6 JSON document builder + deduplication
 └── upload/
+    ├── cra.py            ← CRA platform ingest client with response validation
     └── dtrack.py         ← Dependency-Track HTTP client (upload, poll, lookup)
 ```
+
+`GoModScanner` is registered in `ALL_SCANNERS`. `GoSumScanner` exists but is not registered, so `go.sum` is currently not used for selected-version resolution.
 
 ## Data flow
 
@@ -47,6 +51,10 @@ ScanResult             — list[Package] + list[errors]
                                            │
                                            └── dtrack.upload_bom() (optional)
 ```
+
+## CI evidence flow
+
+`unravel-sbom check` reuses the walker and CycloneDX reporter, then runs installed external tools through `check.py`. SARIF and CycloneDX outputs are validated before collection. Failed tools and incomplete source scans are not uploaded as clean evidence. Uploads are grouped by platform source and product part; ambiguous part collisions are rejected. `upload/cra.py` validates platform responses and converts transport, file, and protocol failures into `CraError`.
 
 ## Adding a new scanner
 

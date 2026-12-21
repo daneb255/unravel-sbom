@@ -23,6 +23,7 @@ class NuGetScanner(BaseScanner):
         "directory.packages.props",
     )
     MANIFEST_EXTENSIONS = (".csproj", ".fsproj", ".vbproj")
+    SUPERSEDED_BY = ("packages.lock.json",)
 
     def scan(self, path: Path) -> ScanResult:
         result = ScanResult()

@@ -36,7 +36,9 @@ class TestPackageJsonScanner:
         result = self._scan(FIXTURES / "npm" / "package.json")
         types_node = next(p for p in result.packages if p.name == "@types/node")
         # purl spec: the scope keeps its "@", percent-encoded (Trivy, Grype and Dependency-Track match on it)
-        assert types_node.purl.startswith("pkg:npm/%40types/node@")
+        assert types_node.purl == "pkg:npm/%40types/node"
+        types_node.version = "1.2.3"
+        assert types_node.purl == "pkg:npm/%40types/node@1.2.3"
 
 
 class TestPackageLockScanner:
@@ -99,6 +101,20 @@ class TestRequirementsTxtScanner:
         # No package named '#' or starting with '#'
         for pkg in result.packages:
             assert not pkg.name.startswith("#")
+
+    def test_option_lines_are_not_packages(self, tmp_path):
+        requirements = tmp_path / "requirements.txt"
+        requirements.write_text(
+            "-e .\n"
+            "-c constraints.txt\n"
+            "-f https://example.com/packages\n"
+            "-i https://pypi.example.com/simple\n"
+            "requests==2.31.0\n"
+        )
+        result = self._scan(requirements)
+        assert [(p.name, p.version) for p in result.packages] == [
+            ("requests", "2.31.0")
+        ]
 
     def test_purl_format(self):
         result = self._scan(FIXTURES / "pypi" / "requirements.txt")
@@ -533,6 +549,44 @@ class TestWalker:
         assert "requests" in names
         assert len(result.errors) == 1
 
+    def test_gradle_lockfile_supersedes_build_manifest(self, tmp_path):
+        from unravel_sbom.scanners import ALL_SCANNERS
+        from unravel_sbom.walker import walk
+
+        (tmp_path / "build.gradle").write_text(
+            'dependencies { implementation "g:a:1.0" }\n'
+        )
+        (tmp_path / "gradle.lockfile").write_text("g:a:1.2=compileClasspath\n")
+        result = walk(tmp_path, ALL_SCANNERS)
+        assert [(p.name, p.version, p.source_file.name) for p in result.packages] == [
+            ("g:a", "1.2", "gradle.lockfile")
+        ]
+
+    def test_nuget_lockfile_supersedes_project_manifest(self, tmp_path):
+        from unravel_sbom.scanners import ALL_SCANNERS
+        from unravel_sbom.walker import walk
+
+        (tmp_path / "sample.csproj").write_text(
+            "<Project><ItemGroup>"
+            '<PackageReference Include="Newtonsoft.Json" Version="12.0.1" />'
+            "</ItemGroup></Project>"
+        )
+        (tmp_path / "packages.lock.json").write_text(
+            json.dumps(
+                {
+                    "dependencies": {
+                        "net8.0": {
+                            "Newtonsoft.Json": {"resolved": "13.0.3"},
+                        }
+                    }
+                }
+            )
+        )
+        result = walk(tmp_path, ALL_SCANNERS)
+        assert [(p.name, p.version, p.source_file.name) for p in result.packages] == [
+            ("Newtonsoft.Json", "13.0.3", "packages.lock.json")
+        ]
+
 
 # ---------------------------------------------------------------------------
 # SPDX reporter
@@ -785,9 +839,9 @@ class TestCycloneDxReporter:
         for comp in doc["components"]:
             assert "type" in comp
             assert "name" in comp
-            assert "version" in comp
             assert "purl" in comp
             assert comp["purl"].startswith("pkg:")
+            assert comp.get("version") not in {"", "unknown", "NOASSERTION"}
 
     def test_component_type_is_library(self):
         doc = self._generate()

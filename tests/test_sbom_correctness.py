@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
 
 from unravel_sbom.models import Ecosystem, Package, ScanResult
@@ -122,3 +123,34 @@ def test_lockfile_integrity_becomes_a_hash(tmp_path):
     assert pkg["verifiedUsing"] == [
         {"type": "Hash", "algorithm": "sha512", "hashValue": digest.hex()}
     ]
+
+
+def test_version_matches_pyproject():
+    from unravel_sbom import __version__
+
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    assert data["project"]["version"] == __version__
+
+
+def test_unknown_versions_are_not_fabricated(tmp_path):
+    source = tmp_path / "package.json"
+    source.write_text("{}")
+    for version in ("unknown", ""):
+        pkg = Package("a", version, Ecosystem.NPM, source_file=source)
+        assert pkg.purl == "pkg:npm/a"
+
+        component = cyclonedx.generate(ScanResult(packages=[pkg]), scan_root=tmp_path)[
+            "components"
+        ][0]
+        assert "version" not in component
+        assert component["purl"] == "pkg:npm/a"
+
+        document = spdx.generate(ScanResult(packages=[pkg]), scan_root=tmp_path)
+        node = next(
+            item
+            for item in document["@graph"]
+            if item.get("type") == "software_Package"
+        )
+        assert node["software_packageVersion"] == "NOASSERTION"
+        assert node["externalIdentifiers"][0]["identifier"] == "pkg:npm/a"

@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir build && \
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.title="unravel-sbom" \
-      org.opencontainers.image.description="Standards-compliant SBOM generator supporting SPDX 3.0.1 (BSI TR-03183-2) and CycloneDX 1.6" \
+      org.opencontainers.image.description="Multi-ecosystem SBOM generator with SPDX 3.0.1 (BSI logical-component mapping) and CycloneDX 1.6" \
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app

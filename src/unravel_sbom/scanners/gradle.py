@@ -30,6 +30,7 @@ class GradleScanner(BaseScanner):
     """Parses Gradle build files (build.gradle, build.gradle.kts, lockfile)."""
 
     MANIFEST_NAMES = ("build.gradle", "build.gradle.kts", "gradle.lockfile")
+    SUPERSEDED_BY = ("gradle.lockfile",)
 
     def scan(self, path: Path) -> ScanResult:
         result = ScanResult()

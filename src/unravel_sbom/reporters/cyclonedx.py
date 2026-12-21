@@ -9,12 +9,18 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from unravel_sbom import __version__
-from unravel_sbom.models import Ecosystem, Package, ScanResult, unique_ref_by_name
+from unravel_sbom.models import (
+    UNKNOWN_VERSION_MARKERS,
+    Ecosystem,
+    Package,
+    ScanResult,
+    unique_ref_by_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +72,10 @@ def _package_to_component(pkg: Package) -> dict[str, Any]:
         "type": _ECOSYSTEM_TYPE.get(pkg.ecosystem, "library"),
         "bom-ref": pkg.spdx_id,
         "name": pkg.name,
-        "version": pkg.version or "unknown",
         "purl": pkg.purl,
     }
+    if pkg.version not in UNKNOWN_VERSION_MARKERS:
+        comp["version"] = pkg.version
 
     lic = _licenses(pkg.license_id)
     if lic:
@@ -109,7 +116,7 @@ def generate(
     """Build a CycloneDX 1.6 JSON document dict from a ScanResult."""
     name = document_name or scan_root.resolve().name
     packages = _deduplicate(result.packages)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     components = [_package_to_component(p) for p in packages]
     by_name = unique_ref_by_name(packages)

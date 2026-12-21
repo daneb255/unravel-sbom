@@ -5,7 +5,7 @@ import logging
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import click
 
@@ -533,6 +533,16 @@ def dtrack_lookup(
 # ---------------------------------------------------------------------------
 
 
+def _check_part(value: str) -> str:
+    from unravel_sbom.check import PART_PATTERN
+
+    if value and not PART_PATTERN.fullmatch(value):
+        raise click.BadParameter(
+            "use letters, digits, '.', '_' and '-' (at most 50 characters)"
+        )
+    return value
+
+
 @cli.command("check")
 @click.argument("source", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option(
@@ -573,6 +583,22 @@ def dtrack_lookup(
     default=None,
     help="Opengrep rules (file or directory). Without rules opengrep is skipped.",
 )
+@click.option(
+    "--part",
+    default="",
+    callback=lambda _c, _p, v: _check_part(v),
+    metavar="NAME",
+    help="Which part of the product this job covers (e.g. backend). Needed when several jobs or "
+    "repositories report to the same release, otherwise they overwrite each other.",
+)
+@click.option(
+    "--image",
+    "images",
+    multiple=True,
+    metavar="REF",
+    help="Also scan this built container image with trivy (vulnerabilities and an SBOM of its "
+    "packages). Repeatable. Each image is reported as its own part.",
+)
 @click.option("--dry-run", is_flag=True, help="Run everything but do not upload.")
 @click.option(
     "--fail-on-findings",
@@ -589,6 +615,8 @@ def check_cmd(
     output_dir: Path,
     skip: tuple[str, ...],
     opengrep_config: Path | None,
+    part: str,
+    images: tuple[str, ...],
     dry_run: bool,
     fail_on_findings: bool,
     dtrack_url: str | None,
@@ -605,19 +633,26 @@ def check_cmd(
 
     \b
     1. Scans SOURCE and writes a CycloneDX 1.6 SBOM.
-    2. Runs trivy (secrets, vulnerabilities), opengrep and cppcheck when installed.
+    2. Runs trivy (secrets, vulnerabilities, Dockerfile/compose misconfigurations), opengrep and
+       cppcheck when installed, and trivy on every --image.
     3. Uploads the SBOM and the SARIF reports to the platform (POST /api/v1/ci/ingest).
     4. Optionally uploads the SBOM to Dependency-Track.
 
     \b
-    Exit codes: 0 done, 1 upload failed (or findings with --fail-on-findings),
-                2 a tool failed. A failed tool is never uploaded as "no findings".
+    Exit codes: 0 done, 1 upload/protocol failed (or findings with --fail-on-findings),
+                2 invalid usage, an incomplete source scan, or a failed tool.
+                2 takes precedence over 1. A failed tool or incomplete SBOM is never
+                uploaded as "no findings".
     """
     from unravel_sbom import check as chk
     from unravel_sbom.reporters import cyclonedx as cdx_reporter
     from unravel_sbom.upload.cra import CraError, ingest
 
     _setup_logging(verbose)
+    try:
+        chk.validate_parts(images, source_part=part)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
     if not dry_run and not (cra_url and cra_key and cra_version):
         raise click.UsageError(
             "--cra-url, --cra-key and --cra-version are required (or use --dry-run)."
@@ -627,28 +662,53 @@ def check_cmd(
     click.echo(f"Scanning {source.resolve()} …", err=True)
     with _progress_context(not verbose) as on_file:
         result: ScanResult = walk(source, ALL_SCANNERS, on_file=on_file)
+    scan_failed = bool(result.errors)
+    if scan_failed:
+        click.echo(
+            f"  {len(result.errors)} file(s) could not be parsed; "
+            "the incomplete SBOM will not be uploaded (see --verbose for details).",
+            err=True,
+        )
     cdx_doc = cdx_reporter.generate(result, scan_root=source, document_name=None)
     sbom = output_dir / "sbom.cdx.json"
     cdx_reporter.write(cdx_doc, sbom)
     click.echo(f"  SBOM → {sbom}  ({len(cdx_doc['components'])} components)", err=True)
 
     tools = chk.run_tools(
-        source, output_dir, skip=frozenset(skip), opengrep_config=opengrep_config
+        source,
+        output_dir,
+        skip=frozenset(skip),
+        opengrep_config=opengrep_config,
+        images=images,
     )
     mark = {"ok": "✓", "skipped": "-", "error": "✗"}
     for t in tools:
         note = f"  ({t.message})" if t.message else ""
         click.echo(f"  {mark[t.status]} {t.tool:<9} {t.source:<9}{note}", err=True)
-    tool_failed = any(t.status == "error" for t in tools)
+    tool_failed = scan_failed or any(t.status == "error" for t in tools)
 
-    uploads = {"sbom": sbom, **chk.collect_uploads(tools, output_dir)}
+    # The source tree reports as --part, every image as its own part.
+    source_uploads: dict[tuple[str, str], Path] = (
+        {} if scan_failed else {("sbom", ""): sbom}
+    )
+    uploads = {
+        (name, p or part): path
+        for (name, p), path in {
+            **source_uploads,
+            **chk.collect_uploads(tools, output_dir),
+        }.items()
+    }
+    label = lambda name, p: f"{name} ({p})" if p else name  # noqa: E731
     upload_failed = findings = False
     if dry_run:
-        click.echo(f"  Dry run: would upload {', '.join(uploads)}.", err=True)
+        wanted = ", ".join(label(*k) for k in uploads)
+        click.echo(f"  Dry run: would upload {wanted}.", err=True)
     else:
-        assert cra_url and cra_key and cra_version
+        cra_url = cast(str, cra_url)
+        cra_key = cast(str, cra_key)
+        cra_version = cast(str, cra_version)
         commit, pipeline = chk.ci_meta()
-        for name, path in uploads.items():
+        for (name, p), path in uploads.items():
             try:
                 answer = ingest(
                     cra_url,
@@ -658,14 +718,15 @@ def check_cmd(
                     path,
                     commit=commit,
                     pipeline_url=pipeline,
+                    part=p,
                 )
             except CraError as exc:
-                click.echo(f"  Upload {name} ✗  {exc.detail}", err=True)
+                click.echo(f"  Upload {label(name, p)} ✗  {exc.detail}", err=True)
                 upload_failed = True
                 continue
             findings |= answer["ergebnis"] != "ok"
             click.echo(
-                f"  Upload {name} ✓  {answer['ergebnis']}: {answer['zusammenfassung']}",
+                f"  Upload {label(name, p)} ✓  {answer['ergebnis']}: {answer['zusammenfassung']}",
                 err=True,
             )
             for change in answer.get("status_aenderungen", []):
@@ -675,17 +736,23 @@ def check_cmd(
                 )
 
     if dtrack_url and dtrack_key and not dry_run:
-        _do_dtrack_upload(
-            cdx_doc,
-            base_url=dtrack_url,
-            api_key=dtrack_key,
-            project_name=dtrack_project_name or source.resolve().name,
-            project_version=dtrack_project_version,
-            project_uuid=dtrack_project_uuid,
-            auto_create=dtrack_auto_create,
-            wait=dtrack_wait,
-            timeout=dtrack_timeout,
-        )
+        if scan_failed:
+            click.echo(
+                "  Dependency-Track upload skipped: the source SBOM is incomplete.",
+                err=True,
+            )
+        else:
+            _do_dtrack_upload(
+                cdx_doc,
+                base_url=dtrack_url,
+                api_key=dtrack_key,
+                project_name=dtrack_project_name or source.resolve().name,
+                project_version=dtrack_project_version,
+                project_uuid=dtrack_project_uuid,
+                auto_create=dtrack_auto_create,
+                wait=dtrack_wait,
+                timeout=dtrack_timeout,
+            )
     elif dtrack_url or dtrack_key:
         click.echo(
             "  Warning: --dtrack-url and --dtrack-key are both needed - skipping.",

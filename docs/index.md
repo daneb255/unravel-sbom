@@ -1,16 +1,18 @@
 # unravel-sbom
 
-**Generate accurate, standards-compliant Software Bills of Materials from your local development projects — in seconds.**
+<p align="center">
+  <img src="assets/unravel-sbom-mark.svg" alt="unravel-sbom logo" width="96" />
+</p>
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+**Multi-ecosystem SBOMs from your local source tree — SPDX 3.0.1 and CycloneDX 1.6.**
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![SPDX 3.0.1](https://img.shields.io/badge/SPDX-3.0.1-green.svg)](https://spdx.github.io/spdx-spec/v3.0.1/)
 [![CycloneDX 1.6](https://img.shields.io/badge/CycloneDX-1.6-orange.svg)](https://cyclonedx.org/docs/1.6/)
 [![Dependency-Track](https://img.shields.io/badge/Dependency--Track-ready-blue.svg)](https://dependencytrack.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/daneb255/unravel-sbom/blob/main/LICENSE)
 
-`unravel-sbom` is an open-source Python CLI tool that recursively scans multi-ecosystem development projects and produces valid SBOMs in **[SPDX 3.0.1](https://spdx.github.io/spdx-spec/v3.0.1/)** (BSI TR-03183-2 conformant JSON-LD) and **[CycloneDX 1.6](https://cyclonedx.org/docs/1.6/)** JSON format. It covers **npm**, **PyPI**, **Conan**, **CMake**, **ROS/ROS2**, and **Makefile**-based C/C++ projects — and pushes results directly to **[Dependency-Track](https://dependencytrack.org/)** in a single command.
-
-> ⭐ If `unravel-sbom` helps you, please consider [starring the repo](https://github.com/daneb255/unravel-sbom/stargazers) to support the project!
+`unravel-sbom` is an open-source Python CLI tool that recursively scans multi-ecosystem development projects and produces **[SPDX 3.0.1](https://spdx.github.io/spdx-spec/v3.0.1/)** JSON-LD with BSI logical-component mapping and **[CycloneDX 1.6](https://cyclonedx.org/docs/1.6/)** JSON. Set `--creator-email` or `--creator-url` for creator identity; independent BSI conformance validation is still pending. It covers **npm**, **PyPI**, **Go**, **Cargo**, **Maven/Gradle**, **RubyGems**, **NuGet**, **Conan**, **CMake**, **ROS/ROS2**, and **Makefile**-based projects — and pushes results directly to **[Dependency-Track](https://dependencytrack.org/)** in a single command.
 
 ![unravel-sbom demo — scan a project and upload to Dependency-Track](unravel-sbom.gif)
 
@@ -22,9 +24,9 @@ Supply-chain security is no longer optional. Regulations like the US Executive O
 
 `unravel-sbom` was built around three principles:
 
-1. **Correctness first.** Every output field maps directly to the SPDX 3.0.1 (BSI TR-03183-2) and CycloneDX 1.6 specifications. PURLs are generated via the official `packageurl-python` library.
+1. **Correctness first.** Output fields are mapped to the SPDX 3.0.1 and CycloneDX 1.6 specifications. PURLs are generated via the official `packageurl-python` library; unknown values are marked instead of invented.
 2. **Resilience over rigidity.** A single malformed `package.json` should never abort a scan of thousands of files. Each parser is isolated — errors are collected and reported, not thrown.
-3. **Zero heavy dependencies.** No Docker daemon, no language runtimes beyond Python 3.10.
+3. **Zero heavy dependencies.** No Docker daemon, no language runtimes beyond Python 3.11.
 
 ---
 
@@ -34,7 +36,7 @@ Supply-chain security is no longer optional. Regulations like the US Executive O
 | --------- | ------------ | ----- |
 | **npm / Node.js** | `package.json`, `package-lock.json` | Lock file (v1/v2/v3) preferred for exact versions |
 | **PyPI / Python** | `requirements.txt`, `pyproject.toml`, `poetry.lock` | PEP-621, Hatch, Flit, and Poetry formats |
-| **Go modules** | `go.mod`, `go.sum` | Direct/indirect module dependencies, exact hashes in `go.sum` |
+| **Go modules** | `go.mod` | Direct/indirect module requirements; `go.sum` is not yet used for selected-version resolution |
 | **Cargo / Rust** | `Cargo.toml`, `Cargo.lock` | Dependency trees, workspace and target dependencies |
 | **Maven / Java** | `pom.xml` | Safe XML parsing, property interpolation, `groupId:artifactId` coordinates |
 | **Gradle / Kotlin** | `build.gradle`, `build.gradle.kts`, `gradle.lockfile` | Groovy & Kotlin DSL, locked versions from `gradle.lockfile` |
@@ -69,7 +71,8 @@ Generating an SBOM tells you what is already in your project. Preventing vulnera
 - **Package URL (PURL)** per component — compatible with OSV, Grype, and Dependency-Track
 - **Automatic deduplication** — identical `(name, ecosystem, version)` entries merged
 - **Lock-file priority** — resolved versions from lock files take precedence over range specifiers
-- **119 unit tests** — covering every scanner, reporter, walker, and upload client
+- **Automated regression tests** — covering every scanner, reporter, walker, upload client, and CI evidence handling
+- **CI evidence mode** — `unravel-sbom check` collects SBOM, SARIF, container-image results, and uploads them to a CRA platform
 
 ---
 

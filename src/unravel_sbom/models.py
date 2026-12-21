@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 
-class Ecosystem(str, Enum):
+class Ecosystem(StrEnum):
     NPM = "npm"
     PYPI = "pypi"
     CONAN = "conan"
@@ -16,6 +16,9 @@ class Ecosystem(str, Enum):
     GEM = "gem"
     NUGET = "nuget"
     GENERIC = "generic"
+
+
+UNKNOWN_VERSION_MARKERS = frozenset({"", "unknown", "NOASSERTION"})
 
 
 @dataclass
@@ -37,7 +40,7 @@ class Package:
         from packageurl import PackageURL  # lazy import
 
         name = self.name
-        version = self.version or None
+        version = self.version if self.version not in UNKNOWN_VERSION_MARKERS else None
         match self.ecosystem:
             case Ecosystem.NPM:
                 # scoped packages: the purl spec keeps the "@" of the scope, encoded as %40

@@ -1,12 +1,12 @@
 # Output Formats
 
-`unravel-sbom` writes **SPDX 3.0.1** (JSON-LD conformant with BSI TR-03183-2) and/or **CycloneDX 1.6** JSON. Both formats are directly consumable by Dependency-Track, Grype, FOSSA, sw360, and Syft.
+`unravel-sbom` writes **SPDX 3.0.1 JSON-LD** with BSI logical-component mapping and/or **CycloneDX 1.6** JSON. Set `--creator-email` or `--creator-url` for creator identity. Independent BSI conformance validation is still pending. Both formats are directly consumable by Dependency-Track, Grype, FOSSA, sw360, and Syft.
 
 ---
 
 ## SPDX 3.0.1 (BSI TR-03183-2)
 
-`unravel-sbom` produces SPDX 3.0.1 JSON-LD documents modeled strictly according to the **BSI Technical Guideline TR-03183-2** (Cyber Resilience Act SBOM Requirements) profile for **logical components** (§3.2.2).
+`unravel-sbom` maps source manifest data to the **BSI Technical Guideline TR-03183-2** profile for **logical components** (§3.2.2). This mapping alone does not prove full TR conformance: creator metadata must be supplied and independent validation is still pending.
 
 ### Document & Component Structure
 
@@ -52,9 +52,6 @@
       "creationInfo": "https://unravel-sbom.local/SBOM-my-app-a1b2c3d4e5f6#creationinfo",
       "name": "express",
       "software_packageVersion": "4.18.2",
-      "originatedBy": [
-        "https://unravel-sbom.local/SBOM-my-app-a1b2c3d4e5f6#creator-agent"
-      ],
       "externalIdentifiers": [
         {
           "type": "ExternalIdentifier",
@@ -95,13 +92,13 @@
 }
 ```
 
-### BSI Logical Component Conformance (§3.2.2)
+### BSI Logical Component Mapping (§3.2.2)
 
-| Mandatory Field | SPDX 3.0.1 Element / Property |
+| BSI Field | SPDX 3.0.1 Element / Property |
 | --- | --- |
-| Component Creator | `originatedBy` referencing creator `Person`/`Organization` |
+| Component Creator | Not asserted per package; only the document-level creator is emitted |
 | Component Name | `name` on `software_Package` |
-| Component Version | `software_packageVersion` (falls back to manifest file mtime or `NOASSERTION`) |
+| Component Version | `software_packageVersion` (`NOASSERTION` when unknown; file timestamps are never used as package versions) |
 | Unique Identifiers | `externalIdentifiers` with `externalIdentifierType: "packageUrl"` |
 | Distribution Licences | `Relationship` with `relationshipType: "hasConcludedLicense"` |
 | Original Licences | `Relationship` with `relationshipType: "hasDeclaredLicense"` |
@@ -138,9 +135,9 @@ Every component includes:
 | `bomFormat` | `CycloneDX` |
 | `specVersion` | `1.6` |
 | `serialNumber` | `urn:uuid:<uuid4>` per RFC 4122 |
-| `metadata.tools` | `unravel-sbom 0.1.0` |
+| `metadata.tools` | `unravel-sbom` with the running package version from `__version__` |
 
-Compound license expressions (e.g. `MIT OR Apache-2.0`) are written as `{ "expression": "MIT OR Apache-2.0" }` per the CycloneDX spec. Components with no known license omit the `licenses` field entirely.
+Compound license expressions (e.g. `MIT OR Apache-2.0`) are written as `{ "expression": "MIT OR Apache-2.0" }` per the CycloneDX spec. Components with no known license omit the `licenses` field entirely. Unknown package versions are omitted from both the component and its PURL; no placeholder version is invented.
 
 ---
 

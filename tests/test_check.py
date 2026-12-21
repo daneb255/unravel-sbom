@@ -70,8 +70,14 @@ def bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 class Stub:
-    def __init__(self, status: int = 201, ergebnis: str = "ok") -> None:
+    def __init__(
+        self,
+        status: int = 201,
+        ergebnis: str = "ok",
+        raw_body: bytes | None = None,
+    ) -> None:
         self.requests: list[dict] = []
+        self.raw_body = raw_body
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -91,6 +97,9 @@ class Stub:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
+                if outer.raw_body is not None:
+                    self.wfile.write(outer.raw_body)
+                    return
                 if status == 201:
                     answer = {
                         "ergebnis": ergebnis,
@@ -192,13 +201,14 @@ def test_tools_run_and_sast_is_merged(project: Path, bin_dir: Path, tmp_path: Pa
     assert [(r.source, r.tool, r.status) for r in results] == [
         ("secrets", "trivy", "ok"),
         ("vulnscan", "trivy", "ok"),
+        ("sast", "trivy", "skipped"),  # no Dockerfile
         ("sast", "opengrep", "ok"),
         ("sast", "cppcheck", "ok"),
     ]
     uploads = chk.collect_uploads(results, out)
-    assert set(uploads) == {"secrets", "vulnscan", "sast"}
+    assert set(uploads) == {("secrets", ""), ("vulnscan", ""), ("sast", "")}
     assert (
-        len(json.loads(uploads["sast"].read_text())["runs"]) == 2
+        len(json.loads(uploads[("sast", "")].read_text())["runs"]) == 2
     )  # opengrep + cppcheck
 
 
@@ -431,3 +441,286 @@ def test_tool_with_timeout_is_an_error_and_not_uploaded(
     og = next(r for r in results if r.tool == "opengrep")
     assert og.status == "error" and "timeout" in og.message
     assert "sast" not in chk.collect_uploads(results, tmp_path / "o")
+
+
+# --- Dockerfiles, images and parts -------------------------------------------
+
+CDX = {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}
+IMAGE = "ghcr.io/acme/api:1.2.0"
+IMAGE_PART = "image-ghcr.io-acme-api-1.2.0"
+
+
+def logging_trivy(bin_dir: Path, log: Path, *, fail_on_image: bool = False) -> None:
+    """A fake trivy that records its arguments and writes SARIF, or CycloneDX for --format cyclonedx."""
+    make_tool(
+        bin_dir,
+        "trivy",
+        f"""
+open({str(log)!r}, "a").write(json.dumps(args) + "\\n")
+if {fail_on_image!r} and args[0] == "image":
+    sys.exit(7)
+out = args[args.index("--output") + 1]
+open(out, "w").write(json.dumps({CDX!r} if "cyclonedx" in args else {SARIF_EMPTY!r}))
+""",
+    )
+
+
+def logged(log: Path) -> list[list[str]]:
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def test_dockerfile_adds_misconfig_to_sast(
+    project: Path, bin_dir: Path, tmp_path: Path
+):
+    (project / "deploy").mkdir()
+    (project / "deploy" / "Dockerfile.prod").write_text("FROM scratch")
+    log = tmp_path / "log"
+    logging_trivy(bin_dir, log)
+    out = tmp_path / "out"
+    results = chk.run_tools(project, out)
+    assert ("sast", "trivy", "ok") in [(r.source, r.tool, r.status) for r in results]
+    assert any("misconfig" in a for a in logged(log))
+    assert ("sast", "") in chk.collect_uploads(results, out)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Dockerfile", True),
+        ("api.dockerfile", True),
+        ("docker-compose.override.yml", True),
+        ("compose.yaml", True),
+        ("compose.py", False),
+        ("README.md", False),
+    ],
+)
+def test_container_files(tmp_path: Path, name: str, expected: bool):
+    (tmp_path / name).write_text("")
+    assert chk.has_container_files(tmp_path) is expected
+
+
+def test_image_is_its_own_part_with_sbom_and_vulnerabilities(
+    project: Path, bin_dir: Path, tmp_path: Path
+):
+    log = tmp_path / "log"
+    logging_trivy(bin_dir, log)
+    out = tmp_path / "out"
+    results = chk.run_tools(project, out, images=(IMAGE,))
+    images = [r for r in results if r.part]
+    assert [(r.source, r.status, r.part) for r in images] == [
+        ("vulnscan", "ok", IMAGE_PART),
+        ("sbom", "ok", IMAGE_PART),
+    ]
+    uploads = chk.collect_uploads(results, out)
+    assert {("vulnscan", ""), ("secrets", ""), (("vulnscan", IMAGE_PART))} <= set(
+        uploads
+    )
+    assert ("sbom", IMAGE_PART) in uploads and (
+        "sbom",
+        "",
+    ) not in uploads  # unravel adds that one
+    assert (
+        json.loads(uploads[("sbom", IMAGE_PART)].read_text())["bomFormat"]
+        == "CycloneDX"
+    )
+    calls = [a for a in logged(log) if a[0] == "image"]
+    assert len(calls) == 2 and all(a[-1] == IMAGE for a in calls)
+
+
+def test_failed_image_scan_is_not_uploaded_but_the_rest_is(
+    project: Path, bin_dir: Path, tmp_path: Path
+):
+    logging_trivy(bin_dir, tmp_path / "log", fail_on_image=True)
+    out = tmp_path / "out"
+    results = chk.run_tools(project, out, images=(IMAGE,))
+    bad = [r for r in results if r.status == "error"]
+    assert len(bad) == 2 and "exit code 7" in bad[0].message and IMAGE in bad[0].message
+    uploads = chk.collect_uploads(results, out)
+    assert set(uploads) == {("secrets", ""), ("vulnscan", "")}
+
+
+def test_image_part_is_a_valid_short_name():
+    p = chk.image_part(
+        "registry.example.com/team/some/very/long/path/to/an-image:2026.10.14-rc1"
+    )
+    assert chk.PART_PATTERN.fullmatch(p) and len(p) <= 50 and p.endswith("rc1")
+
+
+def test_ingest_sends_part(stub: Stub, tmp_path: Path):
+    f = tmp_path / "x.json"
+    f.write_text("{}")
+    ingest(stub.url, "k", "sbom", "1", f, part="backend")
+    ingest(stub.url, "k", "sbom", "1", f)
+    assert stub.requests[0]["query"]["teil"] == "backend"
+    assert "teil" not in stub.requests[1]["query"]
+
+
+def test_check_reports_source_tree_as_part_and_images_separately(
+    project: Path, bin_dir: Path, tmp_path: Path, stub: Stub
+):
+    logging_trivy(bin_dir, tmp_path / "log")
+    r = run_cli(
+        str(project),
+        "--cra-url", stub.url, "--cra-key", "k", "--cra-version", "1",
+        "--output-dir", str(tmp_path / "out"),
+        "--part", "backend",
+        "--image", IMAGE,
+    )  # fmt: skip
+    assert r.exit_code == 0, r.output
+    sent = [(q["query"]["quelle"], q["query"].get("teil")) for q in stub.requests]
+    assert sent == [
+        ("sbom", "backend"),
+        ("secrets", "backend"),
+        ("vulnscan", "backend"),
+        ("vulnscan", IMAGE_PART),
+        ("sbom", IMAGE_PART),
+    ]
+    assert f"Upload sbom ({IMAGE_PART}) ✓" in r.output
+
+
+def test_check_rejects_a_bad_part(project: Path, tmp_path: Path):
+    r = run_cli(
+        str(project), "--dry-run", "--part", "a b", "--output-dir", str(tmp_path / "o")
+    )
+    assert r.exit_code == 2 and "--part" in r.output
+
+
+# --- Regression tests for incomplete or ambiguous evidence -------------------
+
+
+def test_ingest_wraps_file_read_errors(tmp_path: Path):
+    with pytest.raises(CraError, match="cannot read"):
+        ingest(
+            "https://cra.example.com",
+            "k",
+            "sbom",
+            "1",
+            tmp_path / "missing.json",
+        )
+
+
+@pytest.mark.parametrize(
+    "raw_body",
+    [
+        b"not-json",
+        b"[]",
+        b'{"ergebnis":"ok"}',
+        b'{"ergebnis":"ok","zusammenfassung":"x","status_aenderungen":[{}]}',
+    ],
+)
+def test_ingest_rejects_malformed_success_responses(tmp_path: Path, raw_body: bytes):
+    f = tmp_path / "x.json"
+    f.write_text("{}")
+    stub = Stub(raw_body=raw_body)
+    try:
+        with pytest.raises(CraError, match="invalid response"):
+            ingest(stub.url, "k", "sbom", "1", f)
+    finally:
+        stub.close()
+
+
+def test_ingest_handles_non_object_error_responses(tmp_path: Path):
+    f = tmp_path / "x.json"
+    f.write_text("{}")
+    stub = Stub(status=400, raw_body=b"[]")
+    try:
+        with pytest.raises(CraError) as exc_info:
+            ingest(stub.url, "k", "sbom", "1", f)
+        assert exc_info.value.status == 400
+        assert exc_info.value.detail == "[]"
+    finally:
+        stub.close()
+
+
+def test_check_does_not_upload_an_incomplete_sbom(
+    project: Path, bin_dir: Path, tmp_path: Path
+):
+    (project / "pom.xml").write_text("<project>")
+    r = run_cli(str(project), "--dry-run", "--output-dir", str(tmp_path / "out"))
+    assert r.exit_code == 2
+    assert "could not be parsed" in r.output
+    assert "Dry run: would upload sbom" not in r.output
+
+
+def test_sarif_rejects_non_object_runs(tmp_path: Path):
+    f = tmp_path / "bad.sarif"
+    f.write_text(json.dumps({"version": "2.1.0", "runs": [None]}))
+    assert chk.check_sarif(f) is not None
+
+
+def test_long_image_references_do_not_collide():
+    refs = [
+        "registry.example.com/a" + "x" * 100 + "/api:1.0",
+        "registry.example.com/b" + "x" * 100 + "/api:1.0",
+    ]
+    parts = [chk.image_part(ref) for ref in refs]
+    assert parts[0] != parts[1]
+    assert all(chk.PART_PATTERN.fullmatch(part) and len(part) <= 50 for part in parts)
+
+
+def test_check_rejects_source_and_image_part_collisions(
+    project: Path, bin_dir: Path, tmp_path: Path
+):
+    r = run_cli(
+        str(project),
+        "--dry-run",
+        "--part",
+        IMAGE_PART,
+        "--image",
+        IMAGE,
+        "--output-dir",
+        str(tmp_path / "out"),
+    )
+    assert r.exit_code == 2
+    assert "collision" in r.output.lower()
+
+
+def test_collect_uploads_uses_part_specific_merge_filenames(tmp_path: Path):
+    out = tmp_path / "out"
+    out.mkdir()
+    first = out / "first.sarif"
+    second = out / "second.sarif"
+    first.write_text(json.dumps(SARIF_EMPTY))
+    second.write_text(json.dumps(SARIF_ONE))
+    results = [
+        chk.ToolResult("sast", "opengrep", "ok", file=first, part="backend"),
+        chk.ToolResult("sast", "cppcheck", "ok", file=second, part="backend"),
+    ]
+    uploads = chk.collect_uploads(results, out)
+    merged = uploads[("sast", "backend")]
+    assert merged.name == "sast-backend.sarif"
+    assert len(json.loads(merged.read_text())["runs"]) == 2
+
+
+def test_check_does_not_send_incomplete_sbom_to_dtrack(
+    project: Path,
+    bin_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub: Stub,
+):
+    (project / "pom.xml").write_text("<project>")
+    calls = []
+    monkeypatch.setattr(
+        "unravel_sbom.cli._do_dtrack_upload",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+    r = run_cli(
+        str(project),
+        "--cra-url",
+        stub.url,
+        "--cra-key",
+        "k",
+        "--cra-version",
+        "1",
+        "--dtrack-url",
+        "https://dtrack.example.com",
+        "--dtrack-key",
+        "dtrack-key",
+        "--output-dir",
+        str(tmp_path / "out"),
+    )
+    assert r.exit_code == 2
+    assert calls == []
+    assert stub.requests == []
+    assert "Dependency-Track upload skipped" in r.output

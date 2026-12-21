@@ -10,10 +10,12 @@
 - [x] **RubyGems** — `Gemfile` / `Gemfile.lock`
 - [x] **NuGet (.NET)** — `*.csproj` / `packages.config` / `packages.lock.json`
 
-## v0.3 — Richer metadata
+## v0.3 — Richer metadata & CI evidence
 
+- [x] **npm lockfile integrity hashes** — SHA-512/384/256 in CycloneDX and SPDX, shipped in v0.3
+- [x] **CRA `check` command** — SBOM and scanner evidence upload, shipped in v0.3
 - [ ] **License resolution via PyPI / npm registry APIs** (opt-in, `--resolve-licenses`)
-- [ ] **Hash population** — `sha256` checksums for downloaded packages where deterministic
+- [ ] **Hash population for additional ecosystems** — deterministic artifact checksums beyond npm
 - [ ] **CPE generation** alongside PURLs for NVD lookups
 - [ ] **Supplier inference** from registry metadata
 

@@ -2,19 +2,11 @@ from __future__ import annotations
 
 import logging
 import re
-import sys
+import tomllib
 from pathlib import Path
 
 from unravel_sbom.models import Ecosystem, Package, ScanResult
 from unravel_sbom.scanners.base import BaseScanner
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +43,7 @@ class RequirementsTxtScanner(BaseScanner):
         result = ScanResult()
         for raw_line in path.read_text(encoding="utf-8").splitlines():
             line = raw_line.strip()
-            if not line or line.startswith(("#", "-r", "--", "git+", "http")):
+            if not line or line.startswith(("#", "-", "git+", "http")):
                 continue
             m = _REQ_LINE_RE.match(line)
             if not m:

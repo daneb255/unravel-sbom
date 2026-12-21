@@ -1,12 +1,48 @@
 # CLI Reference
 
+> [!NOTE]
+> This reference tracks source version **0.4.0**. PyPI currently serves **0.1.0**; check your installed version with `unravel-sbom --version`.
+
 `unravel-sbom` uses a sub-command structure:
 
 ```
 unravel-sbom scan     — scan a directory and write an SBOM
+unravel-sbom check    — collect and upload SBOM/scanner evidence to a CRA platform
 unravel-sbom upload   — upload an existing CycloneDX BOM to Dependency-Track
 unravel-sbom dtrack   — Dependency-Track project management utilities
 ```
+
+---
+
+## `unravel-sbom check`
+
+```
+Usage: unravel-sbom check [OPTIONS] SOURCE
+```
+
+Scan **SOURCE**, write a CycloneDX 1.6 SBOM, run installed evidence tools, and upload the results to a CRA platform (`POST /api/v1/ci/ingest`). Dependency-Track options are the same as for `scan`.
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--cra-url URL` | `$CRA_URL` | CRA platform base URL; required unless `--dry-run` is used. |
+| `--cra-key KEY` | `$CRA_API_KEY` | CRA API key; required unless `--dry-run` is used. |
+| `--cra-version TEXT` | `$CRA_VERSION` | Release version in the platform; required unless `--dry-run` is used. |
+| `--output-dir DIRECTORY` | `unravel-check` | Directory for the SBOM and scanner reports. |
+| `--skip [trivy\|opengrep\|cppcheck]` | — | Skip a tool; repeatable. |
+| `--opengrep-config PATH` | — | Opengrep rules file or directory; without it opengrep is skipped. |
+| `--part NAME` | whole product | Product part for this source tree; letters, digits, `.`, `_`, `-`, at most 50 characters. Available in 0.4.0. |
+| `--image REF` | — | Additionally scan a container image with trivy; repeatable and reported as a separate part. Available in 0.4.0. |
+| `--dry-run` | off | Run everything but upload nothing. |
+| `--fail-on-findings` | off | Exit 1 when the platform reports findings. |
+| `-v, --verbose` | off | Enable debug logging. |
+
+Trivy Dockerfile and compose misconfiguration scans are also included in **0.4.0** and reported as `sast`.
+
+Missing tools are skipped. Failed tools, invalid SARIF, and malformed platform responses are never treated as clean results. If source files cannot be parsed, the incomplete source SBOM is written for debugging but not uploaded.
+
+Exit codes: **0** success; **1** upload/protocol failure or findings with `--fail-on-findings`; **2** invalid CLI usage, ambiguous part collision, incomplete source scan, or failed evidence tool. If several apply, **2 takes precedence over 1**.
 
 ---
 
